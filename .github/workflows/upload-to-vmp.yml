@@ -1,0 +1,106 @@
+name: Upload summaries to VMP
+
+# Uploads each summary PDF to its document on exams.vmp.ethz.ch (Community Solutions).
+#   - Manual run (Actions tab -> "Upload summaries to VMP" -> "Run workflow"): uploads every summary below.
+#   - Push to main: uploads only the PDFs that changed in that push.
+# Every VMP document has its own access token (VMP: open the document -> token dialog of its PDF file).
+# Each token is stored as a repository secret (Settings -> Secrets and variables -> Actions) under the
+# name given in `secret:` below. The tokens never appear in this repository.
+
+on:
+  push:
+    branches: [main]
+    paths: ["**/*.pdf"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  upload:
+    name: ${{ matrix.course }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - course: Analysis I/II
+            pdf: PhysicsBachelor/Analysis/main.pdf
+            document: zusammenfassung_16
+            file: 287
+            secret: VMP_TOKEN_ZUSAMMENFASSUNG_16
+          - course: Physik II
+            pdf: PhysicsBachelor/Physik2/main.pdf
+            document: zusammenfassung_6
+            file: 288
+            secret: VMP_TOKEN_ZUSAMMENFASSUNG_6
+          - course: Lineare Algebra II
+            pdf: PhysicsBachelor/LineareAlgebra/main.pdf
+            document: zusammenfassung_17
+            file: 289
+            secret: VMP_TOKEN_ZUSAMMENFASSUNG_17
+          - course: Elektrodynamik
+            pdf: PhysicsBachelor/Electrodynamics/main.pdf
+            document: zusammenfassung_11
+            file: 290
+            secret: VMP_TOKEN_ZUSAMMENFASSUNG_11
+          - course: Mathematische Methoden der Physik II
+            pdf: PhysicsBachelor/MathematischeMethodenDerPhysik2/main.pdf
+            document: zusammenfassung_18
+            file: 291
+            secret: VMP_TOKEN_ZUSAMMENFASSUNG_18
+          - course: Funktionentheorie
+            pdf: PhysicsBachelor/ComplexAnalysis/main.pdf
+            document: zusammenfassung_5
+            file: 292
+            secret: VMP_TOKEN_ZUSAMMENFASSUNG_5
+          - course: Quantenmechanik I
+            pdf: PhysicsBachelor/QuantumMechanics1/main.pdf
+            document: zusammenfassung_0
+            file: 320
+            secret: VMP_TOKEN_ZUSAMMENFASSUNG_0
+          - course: Theorie der Wärme
+            pdf: PhysicsBachelor/TheorieDerWaerme/ShortVersion/main.pdf
+            document: zusammenfassung_12
+            file: 321
+            secret: VMP_TOKEN_ZUSAMMENFASSUNG_12
+          - course: Physik III
+            pdf: PhysicsBachelor/Physik3/main.pdf
+            document: zusammenfassung_7
+            file: 483
+            secret: VMP_TOKEN_ZUSAMMENFASSUNG_7
+          - course: Computational Statistics
+            pdf: StatisticsMaster/ComputationalStatistics/main.pdf
+            document: cheat-sheet_0
+            file: 692
+            secret: VMP_TOKEN_CHEAT_SHEET_0
+    steps:
+      - name: Check out only this summary's PDF
+        uses: actions/checkout@v4
+        with:
+          # full commit history but no file contents (to see what changed), then only this one PDF
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: ${{ matrix.pdf }}
+          sparse-checkout-cone-mode: false
+
+      - name: Upload to VMP
+        env:
+          TOKEN: ${{ secrets[matrix.secret] }}
+          SECRET_NAME: ${{ matrix.secret }}
+          PDF: ${{ matrix.pdf }}
+          URL: https://exams.vmp.ethz.ch/api/document/szekerb/${{ matrix.document }}/files/${{ matrix.file }}/update/
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT" = push ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null \
+             && [ -z "$(git diff --name-only "$BEFORE" HEAD -- "$PDF")" ]; then
+            echo "$PDF did not change in this push, nothing to upload."
+            exit 0
+          fi
+          if [ -z "$TOKEN" ]; then
+            echo "::error::The GitHub secret $SECRET_NAME is missing (Settings -> Secrets and variables -> Actions)."
+            exit 1
+          fi
+          curl --fail-with-body -sS --retry 2 -X POST "$URL" -H "Authorization: $TOKEN" -F "file=@$PDF"
+          echo "Uploaded $PDF"

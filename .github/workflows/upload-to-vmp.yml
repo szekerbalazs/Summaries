@@ -102,5 +102,11 @@ jobs:
             echo "::error::The GitHub secret $SECRET_NAME is missing (Settings -> Secrets and variables -> Actions)."
             exit 1
           fi
-          curl --fail-with-body -sS --retry 2 -X POST "$URL" -H "Authorization: $TOKEN" -F "file=@$PDF"
+          # tokens never contain whitespace; a pasted line break would break the request header
+          CLEAN_TOKEN="$(printf '%s' "$TOKEN" | tr -d '[:space:]')"
+          if [ "$CLEAN_TOKEN" != "$TOKEN" ]; then
+            echo "::warning::The secret $SECRET_NAME contained spaces or line breaks; they were ignored."
+          fi
+          echo "Uploading $PDF ($(stat -c %s "$PDF") bytes)"
+          curl --fail-with-body -sS --retry 2 -X POST "$URL" -H "Authorization: $CLEAN_TOKEN" -F "file=@$PDF"
           echo "Uploaded $PDF"
